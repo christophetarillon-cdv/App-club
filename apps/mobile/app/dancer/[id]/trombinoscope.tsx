@@ -134,11 +134,6 @@ export default function TrombinoscopeScreen() {
             <Text style={styles.backChevron}>‹</Text>
             <Text style={styles.headerTitle}>Trombinoscope</Text>
           </TouchableOpacity>
-          {!loading && !accessDenied && (
-            <View style={styles.countBadge}>
-              <Text style={styles.countText}>{filtered.length}</Text>
-            </View>
-          )}
         </View>
 
         <View style={styles.searchRow}>
@@ -273,8 +268,6 @@ const styles = StyleSheet.create({
   headerRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   backChevron: { color: '#fff', fontSize: 26, marginTop: -2 },
   headerTitle: { color: '#fff', fontSize: 20, fontWeight: '600' },
-  countBadge: { backgroundColor: 'rgba(255,255,255,0.25)', paddingHorizontal: 10, paddingVertical: 3, borderRadius: 20 },
-  countText: { color: '#fff', fontSize: 12, fontWeight: '700' },
 
   searchRow: { marginBottom: 10 },
   searchBox: {

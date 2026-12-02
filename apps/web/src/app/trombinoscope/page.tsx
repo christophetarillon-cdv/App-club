@@ -89,10 +89,6 @@ export default function TrombinoscOpePage() {
           )}
         </div>
 
-        {!loading && (
-          <p className="text-xs text-gray-400 mb-3">{filtered.length} danseur{filtered.length !== 1 ? 's' : ''}</p>
-        )}
-
         {loading ? (
           <div className="text-center py-16 text-gray-400 text-sm">Chargement…</div>
         ) : accessDenied ? (
