@@ -24,6 +24,7 @@ const DOC_TYPE_LABELS: Record<string, string> = {
   attestation: 'Attestation',
   invoice: 'Facture',
   cancellation: 'Certificat d\'annulation',
+  licence: 'Licence FFDanse',
 };
 
 const DOC_TYPE_COLORS: Record<string, string> = {
@@ -31,6 +32,7 @@ const DOC_TYPE_COLORS: Record<string, string> = {
   attestation: 'bg-blue-100 text-blue-700',
   invoice: 'bg-purple-100 text-purple-700',
   cancellation: 'bg-red-100 text-red-700',
+  licence: 'bg-amber-100 text-amber-800',
 };
 
 function formatDocDate(ts: any): string {

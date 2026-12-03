@@ -4488,3 +4488,8 @@ export const getGoogleContactGroupEmails = onCall(
 export {
   initializeAccounting,
 } from './accounting';
+
+export {
+  importFfdanseLicences,
+  assignFfdanseLicence,
+} from './licences';

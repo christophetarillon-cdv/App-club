@@ -1,6 +1,6 @@
 import type { FirestoreTimestamp } from './common';
 
-export type PersonalDocumentType = 'receipt' | 'attestation' | 'invoice' | 'cancellation';
+export type PersonalDocumentType = 'receipt' | 'attestation' | 'invoice' | 'cancellation' | 'licence';
 
 export interface PersonalDocument {
   id: string;
@@ -19,5 +19,11 @@ export interface PersonalDocument {
   refundAmount?: number;
   memberName?: string;
   seasonLabel?: string;
+  // Licence FFDanse (type 'licence') — voir functions/src/licences
+  seasonId?: string;
+  licenceNumber?: string | null;
+  licenceStructure?: string | null;
+  licenceValidUntil?: string | null; // dd/mm/yyyy
+  licenceType?: string | null;
   generatedAt: FirestoreTimestamp;
 }

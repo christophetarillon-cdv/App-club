@@ -45,6 +45,12 @@ service firebase.storage {
       allow write: if isAdmin();
     }
 
+    // Pages des PDF de licences FFDanse importés (écrites par Cloud Function).
+    match /licence-imports/{allPaths=**} {
+      allow read: if isAdmin();
+      allow write: if false;
+    }
+
     match /club/{allPaths=**} {
       allow read: if true;
       allow write: if isAdmin();

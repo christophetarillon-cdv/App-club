@@ -4,7 +4,7 @@
   "private": true,
   "main": "lib/index.js",
   "scripts": {
-    "build": "npx esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --external:firebase-admin --external:firebase-functions --external:nodemailer --external:fluent-ffmpeg --external:ffmpeg-static --external:pdf-lib --external:googleapis --external:expo-server-sdk --external:qrcode --outfile=lib/index.js",
+    "build": "npx esbuild src/index.ts --bundle --platform=node --target=node22 --format=cjs --external:firebase-admin --external:firebase-functions --external:nodemailer --external:fluent-ffmpeg --external:ffmpeg-static --external:pdf-lib --external:googleapis --external:expo-server-sdk --external:qrcode --external:pdf-parse --outfile=lib/index.js",
     "type-check": "tsc --noEmit",
     "lint": "eslint src/"
   },
@@ -17,6 +17,7 @@
     "googleapis": "^173.0.0",
     "nodemailer": "^6.9.0",
     "pdf-lib": "^1.17.1",
+    "pdf-parse": "1.1.1",
     "qrcode": "^1.5.4"
   },
   "devDependencies": {

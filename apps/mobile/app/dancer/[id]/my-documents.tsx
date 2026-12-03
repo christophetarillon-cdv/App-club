@@ -20,6 +20,7 @@ const TYPE_CONFIG = {
   attestation:  { label: 'Attestation',            color: '#185FA5', bg: '#E8F4FD' },
   invoice:      { label: 'Facture',                color: '#534AB7', bg: '#EEEDFE' },
   cancellation: { label: 'Certificat d\'annulation', color: '#991B1B', bg: '#FEE2E2' },
+  licence:      { label: 'Licence FFDanse',        color: '#92400E', bg: '#FEF3C7' },
 } as const;
 
 function formatAmount(cents: number) {
@@ -43,7 +44,7 @@ function EmptyState() {
       </Svg>
       <Text style={styles.emptyTitle}>Aucun document disponible</Text>
       <Text style={styles.emptySub}>
-        Les reçus de paiement et attestations apparaîtront ici automatiquement.
+        Les reçus de paiement, attestations et licence FFDanse apparaîtront ici automatiquement.
       </Text>
     </View>
   );
@@ -75,6 +76,11 @@ function DocCard({ doc }: { doc: PersonalDocument }) {
             <Text style={styles.amount}>{formatAmount(doc.amount)}</Text>
           )}
         </View>
+        {doc.type === 'licence' && (
+          <Text style={styles.meta}>
+            {[doc.licenceStructure, doc.licenceNumber && `N° ${doc.licenceNumber}`, doc.licenceValidUntil && `valable jusqu'au ${doc.licenceValidUntil}`].filter(Boolean).join(' · ')}
+          </Text>
+        )}
         <Text style={styles.date}>{formatDate(doc.generatedAt)}</Text>
       </View>
 

@@ -15,6 +15,7 @@ const TYPE_LABELS: Record<string, string> = {
   attestation: 'Attestation',
   invoice: 'Facture',
   cancellation: 'Certificat d\'annulation',
+  licence: 'Licence FFDanse',
 };
 
 const TYPE_COLORS: Record<string, string> = {
@@ -22,6 +23,7 @@ const TYPE_COLORS: Record<string, string> = {
   attestation: 'bg-blue-100 text-blue-700',
   invoice: 'bg-purple-100 text-purple-700',
   cancellation: 'bg-red-100 text-red-700',
+  licence: 'bg-amber-100 text-amber-800',
 };
 
 function formatDate(ts: any): string {
@@ -147,7 +149,7 @@ export default function MyDocumentsPage() {
               <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m0 12.75h7.5m-7.5 3H12M10.5 2.25H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
             </svg>
             <p className="text-gray-500 text-sm">Aucun document disponible.</p>
-            <p className="text-gray-400 text-xs mt-1">Les reçus de paiement apparaîtront ici automatiquement.</p>
+            <p className="text-gray-400 text-xs mt-1">Les reçus de paiement et la licence FFDanse apparaîtront ici automatiquement.</p>
           </div>
         ) : (
           <div className="space-y-3">
@@ -168,6 +170,11 @@ export default function MyDocumentsPage() {
                     )}
                     {doc.seasonLabel && (
                       <p className="text-xs text-gray-500">{doc.seasonLabel}</p>
+                    )}
+                    {doc.type === 'licence' && (
+                      <p className="text-xs text-gray-500">
+                        {[doc.licenceStructure, doc.licenceNumber && `N° ${doc.licenceNumber}`, doc.licenceValidUntil && `valable jusqu'au ${doc.licenceValidUntil}`].filter(Boolean).join(' · ')}
+                      </p>
                     )}
                     <div className="flex items-center gap-3 mt-1">
                       {doc.amount && (

@@ -532,6 +532,12 @@ service cloud.firestore {
       allow create, update, delete: if false; // Cloud Function uniquement
     }
 
+    // ── imports des licences FFDanse (rapport de rattachement) ───────────────
+    match /licenceImports/{id} {
+      allow read: if hasPagePermission('/admin/licences');
+      allow write: if false; // Cloud Functions importFfdanseLicences / assignFfdanseLicence
+    }
+
     // ── bibliothèque de documents du club ─────────────────────────────────────
     match /documentLibrary/{id} {
       allow read: if isAuth();
