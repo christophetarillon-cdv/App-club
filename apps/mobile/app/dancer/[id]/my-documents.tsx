@@ -1,7 +1,7 @@
 import { useEffect, useState, useMemo } from 'react';
 import {
   View, Text, TouchableOpacity, StyleSheet, FlatList,
-  ActivityIndicator, Linking, ScrollView,
+  ActivityIndicator, ScrollView,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { collection, query, where, orderBy, getDocs } from 'firebase/firestore';
@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import type { PersonalDocument } from '@cdv/types';
+import { setPdfViewerRequest } from '@/lib/pdfViewerStore';
 
 interface Season { id: string; label: string; startDateSeconds: number; isActive: boolean; }
 
@@ -52,6 +53,8 @@ function EmptyState() {
 
 function DocCard({ doc }: { doc: PersonalDocument }) {
   const config = TYPE_CONFIG[doc.type] ?? TYPE_CONFIG.receipt;
+  const router = useRouter();
+  const { id } = useLocalSearchParams<{ id: string }>();
 
   return (
     <View style={styles.card}>
@@ -86,7 +89,10 @@ function DocCard({ doc }: { doc: PersonalDocument }) {
 
       <TouchableOpacity
         style={styles.downloadBtn}
-        onPress={() => Linking.openURL(doc.fileUrl)}
+        onPress={() => {
+          setPdfViewerRequest({ url: doc.fileUrl, title: config.label, fileName: doc.fileName ?? `${doc.type}.pdf` });
+          router.push({ pathname: '/dancer/[id]/pdf-viewer', params: { id } });
+        }}
         activeOpacity={0.75}
       >
         <Svg width={16} height={16} viewBox="0 0 24 24" fill="none">

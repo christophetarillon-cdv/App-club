@@ -13,6 +13,7 @@ export default function DancerLayout() {
       <Stack.Screen name="trombinoscope" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="my-documents" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="pdf-viewer" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="library" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="membership" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="membership-create" options={{ animation: 'slide_from_bottom' }} />
