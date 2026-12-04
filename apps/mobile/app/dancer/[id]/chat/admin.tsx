@@ -9,6 +9,7 @@ import {
 } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
+import { requireOnline } from '@/lib/offline';
 import { dismissPresentedWhere } from '@/lib/notificationTray';
 import { useDancer } from '@/contexts/DancerContext';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -124,6 +125,8 @@ export default function AdminConversationScreen() {
     const value = textRef.current.trim();
     if (!user || !value || sending) return;
     if (!isAdminView && !selectedDancer) return;
+    // Sans réseau, l'envoi resterait bloqué « en cours » : on prévient.
+    if (!(await requireOnline("L'envoi d'un message a besoin d'une connexion internet. Ton texte est conservé."))) return;
     setSending(true);
     try {
       // En vue admin, le fil reste identifie par le DANSEUR (fromDancerId /

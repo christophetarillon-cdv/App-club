@@ -21,6 +21,7 @@ import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import { saveDownloadedFile } from '@/lib/downloadFile';
+import { requireOnline } from '@/lib/offline';
 import { Colors } from '@/constants/Colors';
 import type { ChatChannel, ChatMessage, Media } from '@cdv/types';
 
@@ -222,6 +223,8 @@ export default function ChatChannelScreen() {
   const sendText = async () => {
     const value = textRef.current.trim();
     if (!selectedDancer || !value) return;
+    // Sans réseau, l'envoi resterait bloqué « en cours » : on prévient.
+    if (!(await requireOnline("L'envoi d'un message a besoin d'une connexion internet. Ton texte est conservé."))) return;
     setSending(true);
     await addDoc(collection(db, 'chatMessages'), {
       channelId, authorId: selectedDancer.id,
@@ -234,6 +237,7 @@ export default function ChatChannelScreen() {
 
   const uploadAndSend = async (uri: string, fileName: string, mediaType: 'image' | 'video' | 'audio' | undefined) => {
     if (!selectedDancer) return;
+    if (!(await requireOnline("L'envoi d'un fichier a besoin d'une connexion internet."))) return;
     setUploading(true);
     try {
       const res = await fetch(uri);

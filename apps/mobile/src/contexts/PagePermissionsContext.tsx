@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useDancer } from './DancerContext';
+import { saveOffline, loadOffline } from '@/lib/offline';
 
 interface PagePermissionsContextType {
   hasPerm: (permKey: string) => boolean;
@@ -16,11 +17,14 @@ export function PagePermissionsProvider({ children }: { children: React.ReactNod
   const [permissions, setPermissions] = useState<Record<string, string[]> | null>(null);
 
   useEffect(() => {
+    // Gardées sur le téléphone : hors ligne, les pages masquées doivent le rester.
     getDoc(doc(db, 'appSettings', 'main'))
       .then(snap => {
-        setPermissions((snap.data()?.pagePermissions ?? {}) as Record<string, string[]>);
+        const perms = (snap.data()?.pagePermissions ?? {}) as Record<string, string[]>;
+        setPermissions(perms);
+        if (!snap.metadata.fromCache) void saveOffline('page_permissions', perms);
       })
-      .catch(() => setPermissions({}));
+      .catch(async () => setPermissions((await loadOffline<Record<string, string[]>>('page_permissions')) ?? {}));
   }, []);
 
   const dancerRoles: string[] = selectedDancer?.roles ?? [];

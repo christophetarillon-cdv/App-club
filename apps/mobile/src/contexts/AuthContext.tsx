@@ -8,6 +8,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { auth, db, functions } from '@/lib/firebase';
 import { dismissAllPresented } from '@/lib/notificationTray';
 import { useBadgeCount } from '@/lib/useBadgeCount';
+import { saveOffline, loadOffline, clearOfflineForUser } from '@/lib/offline';
 import type { Account, Dancer } from '@cdv/types';
 
 interface AuthContextType {
@@ -37,12 +38,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     let unsubAccount: (() => void) | null = null;
     let unsubDancers: (() => void) | null = null;
+    let lastUid: string | null = null;
 
     const unsubAuth = onAuthStateChanged(auth, firebaseUser => {
       unsubAccount?.();
       unsubDancers?.();
 
       if (!firebaseUser) {
+        // Déconnexion : on efface aussi les données gardées pour le hors ligne.
+        if (lastUid) void clearOfflineForUser(lastUid);
+        lastUid = null;
         setUser(null);
         setAccount(null);
         setDancers([]);
@@ -50,7 +55,31 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
+      lastUid = firebaseUser.uid;
       setUser(firebaseUser);
+
+      // Hors ligne : la session Firebase reste ouverte, mais Firestore n'a
+      // aucune donnée en mémoire au démarrage. On affiche tout de suite la
+      // dernière version gardée du compte et des danseurs (QR code
+      // disponible sans réseau), puis les écouteurs la remplacent dès que le
+      // serveur répond.
+      const cacheKey = `auth_${firebaseUser.uid}`;
+      let latestAccount: Account | null = null;
+      let latestDancers: Dancer[] = [];
+      let fromServer = { account: false, dancers: false };
+      let hasCache = false;
+      const persist = () => {
+        if (fromServer.account && fromServer.dancers) {
+          void saveOffline(cacheKey, { account: latestAccount, dancers: latestDancers });
+        }
+      };
+      void loadOffline<{ account: Account | null; dancers: Dancer[] }>(cacheKey).then(cached => {
+        if (!cached || lastUid !== firebaseUser.uid) return;
+        hasCache = true;
+        if (!fromServer.account) setAccount(cached.account);
+        if (!fromServer.dancers) setDancers(cached.dancers);
+        if (cached.dancers.length > 0) setLoading(false);
+      });
 
       let accountLoaded = false;
       let dancersLoaded = false;
@@ -59,18 +88,27 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       };
 
       unsubAccount = onDocSnapshot(doc(db, 'accounts', firebaseUser.uid), snap => {
-        setAccount(snap.exists() ? ({ id: snap.id, ...snap.data() } as Account) : null);
+        // Réponse « depuis le cache » sans données = pas de réseau : on garde
+        // la version enregistrée plutôt que d'effacer le compte affiché.
+        if (snap.metadata.fromCache && !snap.exists() && hasCache) { accountLoaded = true; checkLoaded(); return; }
+        latestAccount = snap.exists() ? ({ id: snap.id, ...snap.data() } as Account) : null;
+        setAccount(latestAccount);
+        if (!snap.metadata.fromCache) { fromServer.account = true; persist(); }
         accountLoaded = true;
         checkLoaded();
       }, () => { accountLoaded = true; checkLoaded(); });
 
       unsubDancers = onSnapshot(
         query(collection(db, 'dancers'), where('accountId', '==', firebaseUser.uid)),
+        { includeMetadataChanges: true },
         snap => {
+          if (snap.metadata.fromCache && snap.empty && hasCache) { dancersLoaded = true; checkLoaded(); return; }
           // Les danseurs anonymisés (suppression de compte) restent en base
           // pour les obligations comptables mais ne doivent plus apparaître
           // côté app (sélection de danseur, etc.).
-          setDancers(snap.docs.map(d => ({ id: d.id, ...d.data() } as Dancer)).filter(d => !d.isDeleted));
+          latestDancers = snap.docs.map(d => ({ id: d.id, ...d.data() } as Dancer)).filter(d => !d.isDeleted);
+          setDancers(latestDancers);
+          if (!snap.metadata.fromCache) { fromServer.dancers = true; persist(); }
           dancersLoaded = true;
           checkLoaded();
         },

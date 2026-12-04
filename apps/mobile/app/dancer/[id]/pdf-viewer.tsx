@@ -8,15 +8,29 @@ import Svg, { Path } from 'react-native-svg';
 import { Colors } from '@/constants/Colors';
 import { saveDownloadedFile } from '@/lib/downloadFile';
 import { getPdfViewerRequest } from '@/lib/pdfViewerStore';
+import { getOfflinePdf, ensureOfflinePdf, loadPdfEngine, ensurePdfEngine } from '@/lib/pdfOffline';
+import { reportNetworkFailure } from '@/lib/offline';
 
 // Visionneuse PDF intégrée : Android ne sait pas afficher un PDF dans une
 // WebView, et l'ouvrir via le navigateur le télécharge. On télécharge donc
-// le fichier ici, puis pdf.js (chargé depuis le CDN) le dessine page par
-// page dans la WebView — ce qui fonctionne aussi sur iOS et passe en OTA.
+// le fichier ici, puis pdf.js le dessine page par page dans la WebView — ce
+// qui fonctionne aussi sur iOS et passe en OTA.
+//
+// Hors ligne : le PDF est gardé sur le téléphone (documentDirectory, voir
+// @/lib/pdfOffline) et pdf.js, gardé lui aussi, est inséré directement dans
+// la page (worker exécuté dans la page via globalThis.pdfjsWorker), sans
+// aucun appel réseau. Le CDN ne sert plus qu'en secours si le moteur n'a pas
+// encore pu être enregistré.
 
 const PDFJS = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174';
 
-function buildHtml(base64: string) {
+// Neutralise toute balise fermante </script> à l'intérieur du code inséré.
+const inline = (code: string) => code.replace(/<\/(script)/gi, '<\\/$1');
+
+function buildHtml(base64: string, engine: { worker: string; lib: string } | null) {
+  const scripts = engine
+    ? `<script>${inline(engine.worker)}</script><script>${inline(engine.lib)}</script>`
+    : `<script src="${PDFJS}/pdf.min.js"></script>`;
   return `<!doctype html><html><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes">
@@ -25,13 +39,13 @@ function buildHtml(base64: string) {
   #pages{padding:12px 8px 32px;display:flex;flex-direction:column;align-items:center;gap:12px;}
   canvas{width:100%;height:auto;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.15);border-radius:4px;}
 </style>
-<script src="${PDFJS}/pdf.min.js"></script>
+${scripts}
 </head><body><div id="pages"></div>
 <script>
   function post(m){ window.ReactNativeWebView && window.ReactNativeWebView.postMessage(JSON.stringify(m)); }
   (async function(){
     try {
-      pdfjsLib.GlobalWorkerOptions.workerSrc = '${PDFJS}/pdf.worker.min.js';
+      if (!globalThis.pdfjsWorker) pdfjsLib.GlobalWorkerOptions.workerSrc = '${PDFJS}/pdf.worker.min.js';
       var bin = atob('${base64}');
       var bytes = new Uint8Array(bin.length);
       for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -76,18 +90,29 @@ export default function PdfViewerScreen() {
     let cancelled = false;
     (async () => {
       try {
-        const dir = FileSystem.cacheDirectory + 'pdf-viewer/';
-        await FileSystem.makeDirectoryAsync(dir, { intermediates: true }).catch(() => {});
-        const dest = dir + Date.now() + '-' + safeName;
-        const res = await FileSystem.downloadAsync(url, dest);
-        if (res.status !== 200) throw new Error('HTTP ' + res.status);
-        const b64 = await FileSystem.readAsStringAsync(res.uri, { encoding: FileSystem.EncodingType.Base64 });
+        // Déjà sur le téléphone ? Sinon téléchargé et gardé (hors ligne ensuite).
+        let path = await getOfflinePdf(url);
+        if (!path) {
+          try {
+            path = await ensureOfflinePdf(url);
+          } catch (e) {
+            reportNetworkFailure();
+            if (!cancelled) setError("Pas de réseau : ce document n'est pas encore enregistré sur ton téléphone. Il sera disponible dès que tu auras du réseau.");
+            return;
+          }
+        }
+        let engine = await loadPdfEngine();
+        if (!engine) {
+          await ensurePdfEngine().catch(() => {});
+          engine = await loadPdfEngine();
+        }
+        const b64 = await FileSystem.readAsStringAsync(path, { encoding: FileSystem.EncodingType.Base64 });
         if (cancelled) return;
-        setLocalUri(res.uri);
-        setHtml(buildHtml(b64));
+        setLocalUri(path);
+        setHtml(buildHtml(b64, engine));
       } catch (e) {
-        console.warn('[pdf-viewer] download failed', e);
-        if (!cancelled) setError('Impossible de télécharger le document. Vérifiez votre connexion.');
+        console.warn('[pdf-viewer] open failed', e);
+        if (!cancelled) setError("Impossible d'ouvrir le document.");
       }
     })();
     return () => { cancelled = true; };

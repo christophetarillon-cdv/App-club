@@ -10,6 +10,8 @@ import { saveDownloadedFile } from '@/lib/downloadFile';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/Colors';
 import type { Media } from '@cdv/types';
+import { useIsOffline, requireOnline, checkOnline as requireOnlineSilent } from '@/lib/offline';
+import { getLocalVideo, downloadVideo, type VideoDownload } from '@/lib/videoOffline';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 const SHEET_H = Math.round(SCREEN_H * 0.86);
@@ -36,7 +38,44 @@ export default function VideoPlayerSheet({
   const [titleDraft, setTitleDraft] = useState(video.title);
   const [savingTitle, setSavingTitle] = useState(false);
 
-  const player = useVideoPlayer(video.sourceUrl, p => { p.loop = false; p.play(); });
+  // La vidéo est lue depuis un fichier du téléphone (voir @/lib/videoOffline) :
+  // déjà enregistrée → lecture immédiate, en ligne comme hors ligne ; sinon
+  // elle est d'abord téléchargée (pourcentage affiché), puis lue. En cas
+  // d'échec du téléchargement avec du réseau, lecture directe en ligne.
+  const player = useVideoPlayer(null, p => { p.loop = false; });
+  const offline = useIsOffline();
+  const [localFile, setLocalFile] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(true);
+  const [prepProgress, setPrepProgress] = useState(0);
+  const [unavailable, setUnavailable] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    let dl: VideoDownload | null = null;
+    const play = async (uri: string) => {
+      if (cancelled) return;
+      setPreparing(false);
+      await player.replaceAsync({ uri });
+      if (!cancelled) player.play();
+    };
+    (async () => {
+      const local = await getLocalVideo(video.id, video.sourceUrl);
+      if (local) { setLocalFile(local); await play(local); return; }
+      if (cancelled) return;
+      dl = downloadVideo(video.id, video.sourceUrl, p => { if (!cancelled) setPrepProgress(p); });
+      try {
+        const file = await dl.promise;
+        if (cancelled) return;
+        setLocalFile(file);
+        await play(file);
+      } catch {
+        if (cancelled) return;
+        if (await requireOnlineSilent()) await play(video.sourceUrl);
+        else { setPreparing(false); setUnavailable(true); }
+      }
+    })();
+    return () => { cancelled = true; dl?.cancel(); };
+  }, [player, video.id, video.sourceUrl]);
 
   // Animation d'entrée
   useEffect(() => {
@@ -82,14 +121,25 @@ export default function VideoPlayerSheet({
     try {
       await onRename(trimmed);
       setEditingTitle(false);
-    } catch {
-      Alert.alert('Erreur', 'Impossible de renommer la vidéo.');
+    } catch (e: any) {
+      // Hors ligne : requireOnline a déjà prévenu l'utilisateur.
+      if (e?.message !== 'offline') Alert.alert('Erreur', 'Impossible de renommer la vidéo.');
     } finally {
       setSavingTitle(false);
     }
   };
 
   const handleDownload = async () => {
+    const safeName = video.title.replace(/[^a-zA-Z0-9._-]/g, '_') || 'video';
+    // Déjà sur le téléphone : on l'enregistre directement, sans réseau.
+    if (localFile) {
+      try {
+        const outcome = await saveDownloadedFile(localFile, `${safeName}.mp4`, 'video/mp4');
+        if (outcome === 'saved') Alert.alert('Téléchargée', 'La vidéo a été enregistrée dans ton dossier de téléchargements.');
+      } catch { Alert.alert('Erreur', 'Enregistrement impossible.'); }
+      return;
+    }
+    if (!(await requireOnline('Le téléchargement de la vidéo a besoin d\'une connexion internet.'))) return;
     setDownloading(true);
     try {
       const safe = video.title.replace(/[^a-zA-Z0-9._-]/g, '_');
@@ -129,7 +179,24 @@ export default function VideoPlayerSheet({
         <ScrollView showsVerticalScrollIndicator={false}>
           <View style={styles.videoWrap}>
             <VideoView style={styles.video} player={player} nativeControls allowsFullscreen contentFit="contain" />
+            {preparing && (
+              <View style={styles.prepOverlay}>
+                <ActivityIndicator color="#fff" />
+                <Text style={styles.prepText}>
+                  {prepProgress > 0 ? `Chargement de la vidéo… ${Math.round(prepProgress * 100)} %` : 'Chargement de la vidéo…'}
+                </Text>
+              </View>
+            )}
           </View>
+          {unavailable && (
+            <View style={styles.offlineNote}>
+              <Text style={styles.offlineNoteText}>
+                {offline
+                  ? "Pas de réseau : cette vidéo n'est pas enregistrée sur ton téléphone. Elle sera lisible dès que tu auras du réseau."
+                  : 'Lecture impossible pour le moment. Réessaie dans quelques instants.'}
+              </Text>
+            </View>
+          )}
 
           <View style={styles.meta}>
             {editingTitle ? (
@@ -237,6 +304,10 @@ const styles = StyleSheet.create({
   videoWrap: { height: 200, borderRadius: 16, overflow: 'hidden', backgroundColor: '#1A1A2E' },
   video: { width: '100%', height: '100%' },
 
+  prepOverlay: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center', backgroundColor: '#1A1A2E', gap: 10 },
+  prepText: { color: '#fff', fontSize: 13 },
+  offlineNote: { marginTop: 10, backgroundColor: '#FEF3C7', borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
+  offlineNoteText: { fontSize: 12, color: '#92400E', lineHeight: 17 },
   meta: { paddingTop: 14 },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   title: { fontSize: 18, fontWeight: '600', color: Colors.text, flexShrink: 1 },

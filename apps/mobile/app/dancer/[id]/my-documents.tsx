@@ -4,8 +4,6 @@ import {
   ActivityIndicator, ScrollView,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { collection, query, where, orderBy, getDocs } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { Colors } from '@/constants/Colors';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,8 +11,8 @@ import { LinearGradient } from 'expo-linear-gradient';
 import Svg, { Path, Rect, Circle } from 'react-native-svg';
 import type { PersonalDocument } from '@cdv/types';
 import { setPdfViewerRequest } from '@/lib/pdfViewerStore';
-
-interface Season { id: string; label: string; startDateSeconds: number; isActive: boolean; }
+import { fetchDancerDocuments, loadDancerDocumentsOffline, type DocSeason as Season } from '@/lib/dancerDocuments';
+import { reportNetworkFailure } from '@/lib/offline';
 
 const TYPE_CONFIG = {
   receipt:      { label: 'Reçu de paiement',      color: '#3B6D11', bg: '#EAF3DE' },
@@ -116,54 +114,30 @@ export default function MyDocumentsScreen() {
   const [selectedSeasonId, setSelectedSeasonId] = useState<string>('');
   const [loading, setLoading]             = useState(true);
 
+  // Sans réseau : dernière liste gardée sur le téléphone (la licence reste
+  // consultable). `offlineEmpty` = rien de gardé pour ce danseur.
+  const [offlineEmpty, setOfflineEmpty] = useState(false);
+
   useEffect(() => {
     if (!user || !id) return;
-    Promise.all([
-      getDocs(query(collection(db, 'documents'), where('userId', '==', user.uid), orderBy('generatedAt', 'desc'))),
-      // Cotisation payée par un autre compte ("Moi + danseurs d'un autre
-      // compte") — sans ça, le reçu/attestation reste invisible pour ce danseur.
-      getDocs(query(collection(db, 'documents'), where('visibleUserIds', 'array-contains', user.uid), orderBy('generatedAt', 'desc'))),
-      getDocs(query(collection(db, 'memberships'), where('userId', '==', user.uid))),
-      // Cotisation payée par un autre compte ("Moi + danseurs d'un autre
-      // compte") — sans ça, les saisons validées restent bloquées à tort.
-      getDocs(query(collection(db, 'memberships'), where('visibleUserIds', 'array-contains', user.uid))),
-      getDocs(collection(db, 'seasons')),
-    ]).then(([docsSnapA, docsSnapB, membershipSnapA, membershipSnapB, seasonSnap]) => {
-      const mergedDocs = [...new Map([...docsSnapA.docs, ...docsSnapB.docs].map(d => [d.id, d])).values()]
-        .sort((a, b) => (b.data().generatedAt?.seconds ?? 0) - (a.data().generatedAt?.seconds ?? 0));
-      // Ne garder que les documents de CE danseur — éviter d'exposer les
-      // documents d'un autre danseur du même compte (ex : fratrie).
-      setAllDocs(
-        mergedDocs
-          .map(d => ({ id: d.id, ...d.data() } as PersonalDocument))
-          .filter(d => d.dancerId === id),
-      );
-
-      const membershipDocs = [...new Map([...membershipSnapA.docs, ...membershipSnapB.docs].map(d => [d.id, d])).values()];
-      const paidIds = new Set(
-        membershipDocs
-          .filter(d => d.data().dancerId === id)
-          .filter(d => d.data().paymentPlanStatus === 'approved' || d.data().status === 'active')
-          .map(d => d.data().seasonId as string).filter(Boolean),
-      );
-
-      const validated: Season[] = seasonSnap.docs
-        .filter(d => paidIds.has(d.id))
-        .map(d => ({
-          id: d.id,
-          label: d.data().label ?? d.id,
-          startDateSeconds: d.data().startDate?.seconds ?? 0,
-          isActive: d.data().isActive === true,
-        }))
-        .sort((a, b) => b.startDateSeconds - a.startDateSeconds); // plus récente en premier
-
+    let cancelled = false;
+    const apply = ({ docs, validatedSeasons: validated }: { docs: PersonalDocument[]; validatedSeasons: Season[] }) => {
+      if (cancelled) return;
+      setAllDocs(docs);
       setValidatedSeasons(validated);
-
       const defaultSeason = validated.find(s => s.isActive) ?? validated[0];
       if (defaultSeason) setSelectedSeasonId(defaultSeason.id);
-    })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+    };
+    fetchDancerDocuments(user.uid, id)
+      .then(apply)
+      .catch(async () => {
+        reportNetworkFailure();
+        const cached = await loadDancerDocumentsOffline(user.uid, id);
+        if (cached) apply(cached);
+        else if (!cancelled) setOfflineEmpty(true);
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [user, id]);
 
   const selectedSeason = validatedSeasons.find(s => s.id === selectedSeasonId);
@@ -236,7 +210,12 @@ export default function MyDocumentsScreen() {
           data={visibleDocs}
           keyExtractor={d => d.id}
           contentContainerStyle={[styles.list, { paddingBottom: insets.bottom + 32 }]}
-          ListEmptyComponent={<EmptyState />}
+          ListEmptyComponent={offlineEmpty ? (
+            <View style={styles.empty}>
+              <Text style={styles.emptyTitle}>Pas de réseau</Text>
+              <Text style={styles.emptySub}>Tes documents n'ont pas encore été enregistrés sur ce téléphone. Ils s'afficheront dès que tu auras du réseau.</Text>
+            </View>
+          ) : <EmptyState />}
           renderItem={({ item }) => <DocCard doc={item} />}
           showsVerticalScrollIndicator={false}
         />

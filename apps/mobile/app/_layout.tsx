@@ -16,6 +16,9 @@ import { registerForPushNotificationsAsync } from '@/lib/pushNotifications';
 import { isProdEnvironment, firebaseConfig } from '@/lib/firebase';
 import { logEvent, trackedScreenFromPathname } from '@/lib/analytics';
 import { useOtaAutoUpdate } from '@/lib/useOtaAutoUpdate';
+import OfflineBanner from '@/components/OfflineBanner';
+import { useOfflinePrefetch } from '@/lib/offlinePrefetch';
+import { configureVideoCache } from '@/lib/videoOffline';
 
 // Repère visuel permanent tant qu'on n'est pas connecté aux vraies données
 // (clubvoiron-prod) — pour ne jamais confondre la version test et la vraie
@@ -45,7 +48,13 @@ function Gate() {
 
   useEffect(() => {
     SplashScreen.hideAsync().catch(() => {});
+    // Avant tout lecteur vidéo (l'API l'exige) : taille max + purge 30 jours.
+    void configureVideoCache();
   }, []);
+
+  // Garde sur le téléphone la licence (PDF) et le moteur d'affichage PDF,
+  // pour qu'ils restent consultables hors ligne.
+  useOfflinePrefetch(user?.uid ?? null, dancers);
 
   useEffect(() => {
     if (user) registerForPushNotificationsAsync(user.uid);
@@ -166,6 +175,7 @@ export default function RootLayout() {
         <PagePermissionsProvider>
           <StatusBar style="dark" />
           <Gate />
+          <OfflineBanner />
           <DevBadge />
         </PagePermissionsProvider>
       </DancerProvider>

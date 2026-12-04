@@ -18,6 +18,8 @@ import VideoPlayerSheet from '@/components/VideoPlayerSheet';
 import VideoUploadSheet from '@/components/VideoUploadSheet';
 import type { Media } from '@cdv/types';
 import { logEvent } from '@/lib/analytics';
+import { saveOffline, loadOffline, assertFromServer, reportNetworkFailure, isKnownOffline, alertOffline, requireOnline } from '@/lib/offline';
+import { hasLocalVideo } from '@/lib/videoOffline';
 
 interface Season { id: string; label: string; isActive: boolean; }
 interface DanceStyle { id: string; name: string; color: string; }
@@ -95,12 +97,14 @@ export default function VideosScreen() {
   };
 
   const handleRenameVideo = async (video: Media, newTitle: string) => {
+    if (!(await requireOnline())) throw new Error('offline');
     await updateDoc(doc(db, 'media', video.id), { title: newTitle });
     setAllMedia(prev => prev.map(m => m.id === video.id ? { ...m, title: newTitle } : m));
     setActiveVideo(prev => prev && prev.id === video.id ? { ...prev, title: newTitle } : prev);
   };
 
-  const handleDeleteVideo = (video: Media) => {
+  const handleDeleteVideo = async (video: Media) => {
+    if (!(await requireOnline())) return;
     Alert.alert(
       'Supprimer la vidéo',
       `Supprimer définitivement « ${video.title} » ? Cette action est irréversible.`,
@@ -128,6 +132,22 @@ export default function VideosScreen() {
       d.roles.includes('trial') && d.trialExpiresAt && (d.trialExpiresAt as any).toDate?.() > now
     ));
 
+    // Hors ligne : dernière liste gardée sur le téléphone (vidéos déjà vues
+    // lisibles depuis le cache du lecteur).
+    interface VideosCache {
+      media: Media[]; seasons: Season[]; styles: DanceStyle[];
+      paidSeasonIds: string[]; courses: CourseOpt[]; levels: LevelOpt[];
+    }
+    const apply = (c: VideosCache) => {
+      setAllMedia(c.media);
+      setSeasons(c.seasons);
+      setStyleList(c.styles);
+      setPaidSeasonIds(c.paidSeasonIds);
+      setCourseList(c.courses);
+      setLevelList(c.levels);
+    };
+    const cacheKey = `videos_${user.uid}`;
+
     Promise.all([
       getDocs(query(collection(db, 'media'), orderBy('uploadedAt', 'desc'))),
       getDocs(collection(db, 'seasons')),
@@ -139,22 +159,43 @@ export default function VideosScreen() {
       getDocs(query(collection(db, 'courses'), orderBy('name'))),
       getDocs(query(collection(db, 'levels'), orderBy('order'))),
     ]).then(([mediaSnap, seasonSnap, styleSnap, membershipSnapA, membershipSnapB, courseSnap, levelSnap]) => {
-      setAllMedia(mediaSnap.docs.map(d => ({ id: d.id, ...d.data() } as Media)));
-      setSeasons(seasonSnap.docs.map(d => ({
-        id: d.id, label: d.data().label ?? d.id, isActive: d.data().isActive === true,
-      })));
-      setStyleList(styleSnap.docs.map(d => ({ id: d.id, name: d.data().name ?? '', color: d.data().color ?? FALLBACK_COLOR })));
+      assertFromServer(mediaSnap, seasonSnap, styleSnap, membershipSnapA, membershipSnapB, courseSnap, levelSnap);
       const membershipDocs = [...new Map([...membershipSnapA.docs, ...membershipSnapB.docs].map(d => [d.id, d])).values()];
       const paid = membershipDocs
         .filter(d => d.data().paymentPlanStatus === 'approved' || d.data().status === 'active')
         .map(d => d.data().seasonId as string).filter(Boolean);
-      setPaidSeasonIds([...new Set(paid)]);
-      setCourseList(courseSnap.docs.map(d => ({
-        id: d.id, name: d.data().name ?? '', danceStyleId: d.data().danceStyleId ?? '', levelId: d.data().levelId ?? '',
-      })));
-      setLevelList(levelSnap.docs.map(d => ({ id: d.id, name: d.data().name ?? '' })));
+      const data: VideosCache = {
+        // Vidéos seulement : la liste gardée reste petite.
+        media: mediaSnap.docs.map(d => ({ id: d.id, ...d.data() } as Media)).filter(m => m.type === 'video'),
+        seasons: seasonSnap.docs.map(d => ({
+          id: d.id, label: d.data().label ?? d.id, isActive: d.data().isActive === true,
+        })),
+        styles: styleSnap.docs.map(d => ({ id: d.id, name: d.data().name ?? '', color: d.data().color ?? FALLBACK_COLOR })),
+        paidSeasonIds: [...new Set(paid)],
+        courses: courseSnap.docs.map(d => ({
+          id: d.id, name: d.data().name ?? '', danceStyleId: d.data().danceStyleId ?? '', levelId: d.data().levelId ?? '',
+        })),
+        levels: levelSnap.docs.map(d => ({ id: d.id, name: d.data().name ?? '' })),
+      };
+      apply(data);
+      void saveOffline(cacheKey, data);
+    }).catch(async () => {
+      reportNetworkFailure();
+      const cached = await loadOffline<VideosCache>(cacheKey);
+      if (cached) apply(cached);
     }).finally(() => setLoading(false));
   }, [user, dancers]);
+
+  // Hors ligne, une vidéo jamais ouverte sur ce téléphone n'y est pas : on
+  // prévient au lieu d'ouvrir un lecteur qui ne chargera rien.
+  const openVideo = async (v: Media) => {
+    if (isKnownOffline() && !(await hasLocalVideo(v.id, v.sourceUrl))) {
+      alertOffline("Cette vidéo n'est pas encore enregistrée sur ton téléphone. Elle sera disponible dès que tu auras du réseau.");
+      return;
+    }
+    setActiveVideo(v);
+    if (user) logEvent('media_played', { userId: user.uid, mediaId: v.id, mediaType: 'video', danceStyleId: v.danceStyleId ?? undefined });
+  };
 
   const activeSeason = seasons.find(s => s.isActive);
 
@@ -248,7 +289,7 @@ export default function VideosScreen() {
             <Text style={styles.headerTitle}>Mes vidéos</Text>
           </TouchableOpacity>
           {isAdmin && (
-            <TouchableOpacity style={styles.addBtn} onPress={() => setUploadOpen(true)} activeOpacity={0.85}>
+            <TouchableOpacity style={styles.addBtn} onPress={async () => { if (await requireOnline("L'ajout d'une vidéo a besoin d'une connexion internet.")) setUploadOpen(true); }} activeOpacity={0.85}>
               <Svg width={15} height={15} viewBox="0 0 24 24" fill="none">
                 <Path d="M12 5v14M5 12h14" stroke="#185FA5" strokeWidth={2.6} strokeLinecap="round" />
               </Svg>
@@ -361,10 +402,7 @@ export default function VideosScreen() {
                       color={color}
                       seasonBadge={seasonBadge(v.seasonId)}
                       tag={tag || undefined}
-                      onPress={() => {
-                        setActiveVideo(v);
-                        if (user) logEvent('media_played', { userId: user.uid, mediaId: v.id, mediaType: 'video', danceStyleId: v.danceStyleId ?? undefined });
-                      }}
+                      onPress={() => { void openVideo(v); }}
                     />
                   );
                 })}
