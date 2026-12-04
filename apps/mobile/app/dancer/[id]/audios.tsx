@@ -14,6 +14,16 @@ import BottomTabBar from '@/components/BottomTabBar';
 import AudioPlayerSheet from '@/components/AudioPlayerSheet';
 import type { Media } from '@cdv/types';
 import { logEvent } from '@/lib/analytics';
+import { saveOffline, loadOffline, assertFromServer, reportNetworkFailure, isKnownOffline, alertOffline } from '@/lib/offline';
+import { hasLocalAudio } from '@/lib/audioOffline';
+
+// Liste gardée sur le téléphone pour ouvrir la page sans réseau.
+interface AudiosCache {
+  media: Media[];
+  seasons: { id: string; label: string; isActive: boolean }[];
+  styles: { id: string; name: string; color: string; usedInMedia: boolean }[];
+  paidSeasonIds: string[];
+}
 
 interface Season { id: string; label: string; isActive: boolean; }
 interface DanceStyle { id: string; name: string; color: string; usedInMedia: boolean; }
@@ -81,6 +91,14 @@ export default function AudiosScreen() {
       d.roles.includes('trial') && d.trialExpiresAt && (d.trialExpiresAt as any).toDate?.() > now
     ));
 
+    const apply = (c: AudiosCache) => {
+      setAllMedia(c.media);
+      setSeasons(c.seasons);
+      setStyleList(c.styles);
+      setPaidSeasonIds(c.paidSeasonIds);
+    };
+    const cacheKey = `audios_${user.uid}`;
+
     Promise.all([
       getDocs(query(collection(db, 'media'), orderBy('uploadedAt', 'desc'))),
       getDocs(collection(db, 'seasons')),
@@ -90,19 +108,29 @@ export default function AudiosScreen() {
       // compte") — sans ça, l'accès média reste bloqué à tort pour ce danseur.
       getDocs(query(collection(db, 'memberships'), where('visibleUserIds', 'array-contains', user.uid))),
     ]).then(([mediaSnap, seasonSnap, styleSnap, membershipSnapA, membershipSnapB]) => {
-      setAllMedia(mediaSnap.docs.map(d => ({ id: d.id, ...d.data() } as Media)));
-      setSeasons(seasonSnap.docs.map(d => ({
-        id: d.id, label: d.data().label ?? d.id, isActive: d.data().isActive === true,
-      })));
-      setStyleList(styleSnap.docs.map(d => ({
-        id: d.id, name: d.data().name ?? '', color: d.data().color ?? FALLBACK_COLOR,
-        usedInMedia: d.data().usedInMedia !== false,
-      })));
+      assertFromServer(mediaSnap, seasonSnap, styleSnap, membershipSnapA, membershipSnapB);
       const membershipDocs = [...new Map([...membershipSnapA.docs, ...membershipSnapB.docs].map(d => [d.id, d])).values()];
       const paid = membershipDocs
         .filter(d => d.data().paymentPlanStatus === 'approved' || d.data().status === 'active')
         .map(d => d.data().seasonId as string).filter(Boolean);
-      setPaidSeasonIds([...new Set(paid)]);
+      const data: AudiosCache = {
+        // Audios seulement : la liste gardée reste petite.
+        media: mediaSnap.docs.map(d => ({ id: d.id, ...d.data() } as Media)).filter(m => m.type === 'audio'),
+        seasons: seasonSnap.docs.map(d => ({
+          id: d.id, label: d.data().label ?? d.id, isActive: d.data().isActive === true,
+        })),
+        styles: styleSnap.docs.map(d => ({
+          id: d.id, name: d.data().name ?? '', color: d.data().color ?? FALLBACK_COLOR,
+          usedInMedia: d.data().usedInMedia !== false,
+        })),
+        paidSeasonIds: [...new Set(paid)],
+      };
+      apply(data);
+      void saveOffline(cacheKey, data);
+    }).catch(async () => {
+      reportNetworkFailure();
+      const cached = await loadOffline<AudiosCache>(cacheKey);
+      if (cached) apply(cached);
     }).finally(() => setLoading(false));
   }, [user, dancers]);
 
@@ -285,7 +313,13 @@ export default function AudiosScreen() {
                     audio={a}
                     color={style.color}
                     seasonBadge={seasonBadge(a.seasonId)}
-                    onPress={() => {
+                    onPress={async () => {
+                      // Hors ligne, un audio jamais écouté sur ce téléphone n'y
+                      // est pas : on prévient au lieu d'ouvrir le lecteur.
+                      if (isKnownOffline() && !(await hasLocalAudio(a.id, a.sourceUrl))) {
+                        alertOffline("Cet audio n'est pas encore enregistré sur ton téléphone. Il sera disponible dès que tu auras du réseau.");
+                        return;
+                      }
                       // "Toutes les danses" : la file couvre tous les styles pour
                       // permettre lecture continue / aléatoire au-delà du dossier tapé.
                       if (selectedStyle === 'toutes') {

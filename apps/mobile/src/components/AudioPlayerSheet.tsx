@@ -11,6 +11,8 @@ import { saveDownloadedFile } from '@/lib/downloadFile';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors } from '@/constants/Colors';
 import type { Media } from '@cdv/types';
+import { checkOnline, alertOffline, isKnownOffline } from '@/lib/offline';
+import { getLocalAudio, hasLocalAudio, downloadAudio, type AudioDownload } from '@/lib/audioOffline';
 
 const { height: SCREEN_H } = Dimensions.get('window');
 const SHEET_H = Math.round(SCREEN_H * 0.9);
@@ -48,6 +50,11 @@ export default function AudioPlayerSheet({
   const [loadingTrack, setLoadingTrack] = useState(true);
   const [downloading, setDownloading] = useState(false);
   const seekingRef = useRef(false);
+  // Chaque chargement de piste a un numéro : un téléchargement terminé après
+  // un changement de piste (ou la fermeture) est ignoré.
+  const loadIdRef = useRef(0);
+  const dlRef = useRef<AudioDownload | null>(null);
+  const [localFile, setLocalFile] = useState<string | null>(null);
 
   const current = queue[index];
   const next = queue[(index + 1) % queue.length];
@@ -57,7 +64,7 @@ export default function AudioPlayerSheet({
     if (!seekingRef.current) setPosition(st.positionMillis ?? 0);
     setDuration(st.durationMillis ?? 0);
     setIsPlaying(st.isPlaying ?? false);
-    if (st.didJustFinish) goTo(pickNextIndex(indexRef.current)); // boucle (ou aléatoire)
+    if (st.didJustFinish) goTo(pickNextIndex(indexRef.current), true); // boucle (ou aléatoire)
   };
 
   // En mode aléatoire, tire une piste différente de la piste courante dans le
@@ -71,26 +78,62 @@ export default function AudioPlayerSheet({
     return (from + 1) % queue.length;
   };
 
-  const loadTrack = async (i: number) => {
+  // L'audio est lu depuis un fichier du téléphone (voir @/lib/audioOffline) :
+  // déjà enregistré → lecture immédiate, avec ou sans réseau ; sinon il est
+  // d'abord téléchargé (~3 Mo), puis lu. Si le téléchargement échoue alors
+  // qu'il y a du réseau, lecture directe en ligne.
+  const resolveSource = async (track: Media, loadId: number): Promise<string | null> => {
+    const local = await getLocalAudio(track.id, track.sourceUrl);
+    if (local) return local;
+    if (loadId !== loadIdRef.current) return null;
+    const dl = downloadAudio(track.id, track.sourceUrl, () => {});
+    dlRef.current = dl;
+    try { return await dl.promise; }
+    catch { return (await checkOnline()) ? track.sourceUrl : null; }
+    finally { if (dlRef.current === dl) dlRef.current = null; }
+  };
+
+  const loadTrack = async (i: number, auto = false) => {
+    const loadId = ++loadIdRef.current;
+    dlRef.current?.cancel();
     setLoadingTrack(true);
+    setLocalFile(null);
     if (soundRef.current) { try { await soundRef.current.unloadAsync(); } catch {} soundRef.current = null; }
-    const track = queue[i];
+    let track = queue[i];
     if (!track) return;
+    // Sans réseau, l'enchaînement automatique saute les audios qui ne sont
+    // pas sur le téléphone.
+    if (auto && isKnownOffline() && !(await hasLocalAudio(track.id, track.sourceUrl))) {
+      for (let k = 1; k < queue.length; k++) {
+        const j = (i + k) % queue.length;
+        if (await hasLocalAudio(queue[j].id, queue[j].sourceUrl)) { i = j; track = queue[j]; break; }
+      }
+      if (loadId !== loadIdRef.current) return;
+      indexRef.current = i; setIndex(i);
+    }
     try {
+      const uri = await resolveSource(track, loadId);
+      if (loadId !== loadIdRef.current) return;
+      if (!uri) {
+        alertOffline("Cet audio n'est pas encore enregistré sur ton téléphone. Il sera disponible dès que tu auras du réseau.");
+        return;
+      }
+      if (uri !== track.sourceUrl) setLocalFile(uri);
       const { sound } = await Audio.Sound.createAsync(
-        { uri: track.sourceUrl },
+        { uri },
         { shouldPlay: true, rate: speedRef.current, shouldCorrectPitch: true },
         onStatus,
       );
+      if (loadId !== loadIdRef.current) { sound.unloadAsync().catch(() => {}); return; }
       soundRef.current = sound;
     } catch {
-      Alert.alert('Erreur', 'Lecture impossible.');
+      if (loadId === loadIdRef.current) Alert.alert('Erreur', 'Lecture impossible.');
     } finally {
-      setLoadingTrack(false);
+      if (loadId === loadIdRef.current) setLoadingTrack(false);
     }
   };
 
-  const goTo = (i: number) => { indexRef.current = i; setIndex(i); setPosition(0); loadTrack(i); };
+  const goTo = (i: number, auto = false) => { indexRef.current = i; setIndex(i); setPosition(0); loadTrack(i, auto); };
 
   // Init audio + 1er morceau
   useEffect(() => {
@@ -100,10 +143,16 @@ export default function AudioPlayerSheet({
       Animated.spring(translateY, { toValue: 0, useNativeDriver: true, bounciness: 4 }),
       Animated.timing(backdrop, { toValue: 1, duration: 220, useNativeDriver: true }),
     ]).start();
-    return () => { if (soundRef.current) soundRef.current.unloadAsync().catch(() => {}); };
+    return () => {
+      loadIdRef.current++;
+      dlRef.current?.cancel();
+      if (soundRef.current) soundRef.current.unloadAsync().catch(() => {});
+    };
   }, []);
 
   const close = () => {
+    loadIdRef.current++;
+    dlRef.current?.cancel();
     if (soundRef.current) soundRef.current.unloadAsync().catch(() => {});
     Animated.parallel([
       Animated.timing(translateY, { toValue: SHEET_H, duration: 220, useNativeDriver: true }),
@@ -143,6 +192,17 @@ export default function AudioPlayerSheet({
 
   const handleDownload = async () => {
     if (!current) return;
+    // Déjà sur le téléphone : on l'enregistre directement, sans réseau.
+    if (localFile) {
+      const safe = current.title.replace(/[^a-zA-Z0-9._-]/g, '_') || 'audio';
+      const ext = localFile.split('.').pop() || 'mp3';
+      try {
+        const outcome = await saveDownloadedFile(localFile, `${safe}.${ext}`, current.mimeType || 'audio/mpeg');
+        if (outcome === 'saved') Alert.alert('Téléchargé', "L'audio a été enregistré dans ton dossier de téléchargements.");
+      } catch { Alert.alert('Erreur', 'Enregistrement impossible.'); }
+      return;
+    }
+    if (!(await checkOnline())) { alertOffline("Le téléchargement de l'audio a besoin d'une connexion internet."); return; }
     setDownloading(true);
     try {
       const safe = current.title.replace(/[^a-zA-Z0-9._-]/g, '_');

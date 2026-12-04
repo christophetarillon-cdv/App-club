@@ -30,7 +30,7 @@ export default function OfflineBanner() {
     <Animated.View style={[styles.wrap, { bottom: insets.bottom + 92, opacity }]} pointerEvents="none">
       <Animated.View style={styles.pill}>
         <Text style={styles.title}>Pas de réseau</Text>
-        <Text style={styles.text}>QR code, licence et vidéos déjà vues restent disponibles</Text>
+        <Text style={styles.text}>QR code, licence, vidéos et audios déjà lus restent disponibles</Text>
       </Animated.View>
     </Animated.View>
   );

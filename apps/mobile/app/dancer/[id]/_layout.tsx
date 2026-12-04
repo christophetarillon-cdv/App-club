@@ -5,7 +5,7 @@ import { useIsOffline, alertOffline } from '@/lib/offline';
 // Pages lisibles sans réseau (données gardées sur le téléphone) : pas d'alerte.
 // Toutes les autres ont besoin d'Internet : ouvertes sans réseau (mode avion),
 // on prévient une fois par visite que leur contenu ne peut pas être chargé.
-const WORKS_OFFLINE = new Set(['', 'card', 'my-documents', 'pdf-viewer', 'videos']);
+const WORKS_OFFLINE = new Set(['', 'card', 'my-documents', 'pdf-viewer', 'videos', 'audios']);
 
 function useOfflinePageAlert() {
   const pathname = usePathname();

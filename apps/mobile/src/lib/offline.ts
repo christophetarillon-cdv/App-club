@@ -144,7 +144,7 @@ export function useIsOffline(): boolean {
 
 // ── Messages ─────────────────────────────────────────────────────────────────
 
-export const OFFLINE_AVAILABLE = 'Sans réseau, le QR code, la licence et les vidéos déjà regardées restent disponibles.';
+export const OFFLINE_AVAILABLE = 'Sans réseau, le QR code, la licence, les vidéos déjà regardées et les audios déjà écoutés restent disponibles.';
 
 export function alertOffline(message?: string) {
   Alert.alert(

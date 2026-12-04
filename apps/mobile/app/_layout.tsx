@@ -19,6 +19,7 @@ import { useOtaAutoUpdate } from '@/lib/useOtaAutoUpdate';
 import OfflineBanner from '@/components/OfflineBanner';
 import { useOfflinePrefetch } from '@/lib/offlinePrefetch';
 import { configureVideoCache } from '@/lib/videoOffline';
+import { configureAudioCache } from '@/lib/audioOffline';
 
 // Repère visuel permanent tant qu'on n'est pas connecté aux vraies données
 // (clubvoiron-prod) — pour ne jamais confondre la version test et la vraie
@@ -50,6 +51,7 @@ function Gate() {
     SplashScreen.hideAsync().catch(() => {});
     // Avant tout lecteur vidéo (l'API l'exige) : taille max + purge 30 jours.
     void configureVideoCache();
+    void configureAudioCache();
   }, []);
 
   // Garde sur le téléphone la licence (PDF) et le moteur d'affichage PDF,
