@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
+import { signOutAndReleasePush } from '@/lib/pushNotifications';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, ActivityIndicator, Alert,
 } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
-import { signOut } from 'firebase/auth';
 import { db, auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDancer } from '@/contexts/DancerContext';
@@ -214,7 +214,7 @@ export default function ProfileScreen() {
   const handleSignOut = () => {
     Alert.alert('Se déconnecter', 'Confirmer la déconnexion ?', [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOut(auth) },
+      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOutAndReleasePush() },
     ]);
   };
 

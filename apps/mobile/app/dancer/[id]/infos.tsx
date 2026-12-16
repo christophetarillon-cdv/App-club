@@ -1,10 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
+import { signOutAndReleasePush } from '@/lib/pushNotifications';
 import {
   View, Text, TouchableOpacity, StyleSheet, ScrollView, Alert,
   TextInput, Image, ActivityIndicator, KeyboardAvoidingView, Platform, Switch,
 } from 'react-native';
 import { useRouter, useLocalSearchParams } from 'expo-router';
-import { signOut, reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 'firebase/auth';
+import { reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 'firebase/auth';
 import {
   doc, updateDoc, addDoc, getDoc, getDocs,
   query, orderBy, where, limit,
@@ -919,7 +920,7 @@ export default function InfosScreen() {
   const handleSignOut = () => {
     Alert.alert('Se déconnecter', 'Confirmer la déconnexion ?', [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOut(auth) },
+      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOutAndReleasePush() },
     ]);
   };
 
@@ -950,7 +951,7 @@ export default function InfosScreen() {
               )({ dancerId: selectedDancer.id });
 
               if (res.data.accountDeleted) {
-                await signOut(auth);
+                await signOutAndReleasePush();
                 router.replace('/login');
               } else {
                 clearDancer();

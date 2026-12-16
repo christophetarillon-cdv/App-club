@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef, useCallback } from 'react';
+import { signOutAndReleasePush } from '@/lib/pushNotifications';
 import {
   View, Text, Image, ScrollView, TouchableOpacity,
   StyleSheet, TextInput, KeyboardAvoidingView, Platform,
@@ -9,7 +10,6 @@ import {
   collection, query, orderBy, limit, getDocs, where,
   addDoc, deleteDoc, doc, serverTimestamp,
 } from 'firebase/firestore';
-import { signOut } from 'firebase/auth';
 import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDancer } from '@/contexts/DancerContext';
@@ -176,7 +176,7 @@ export default function DancerHomeScreen() {
   const handleSignOut = () => {
     Alert.alert('Se déconnecter', 'Confirmer la déconnexion ?', [
       { text: 'Annuler', style: 'cancel' },
-      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOut(auth) },
+      { text: 'Se déconnecter', style: 'destructive', onPress: () => signOutAndReleasePush() },
     ]);
   };
 

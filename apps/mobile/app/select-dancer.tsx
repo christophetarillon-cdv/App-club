@@ -1,6 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet, ScrollView, Image } from 'react-native';
+import { signOutAndReleasePush } from '@/lib/pushNotifications';
 import { useRouter } from 'expo-router';
-import { signOut } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
 import { useDancer } from '@/contexts/DancerContext';
@@ -79,7 +79,7 @@ export default function SelectDancerScreen() {
       {/* Déconnexion */}
       <TouchableOpacity
         style={[styles.logout, { paddingBottom: insets.bottom + 16 }]}
-        onPress={() => signOut(auth)}
+        onPress={() => signOutAndReleasePush()}
         activeOpacity={0.6}
       >
         <Text style={styles.logoutText}>Se déconnecter</Text>

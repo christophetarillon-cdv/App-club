@@ -1,10 +1,11 @@
 import { useState } from 'react';
+import { signOutAndReleasePush } from '@/lib/pushNotifications';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator, ScrollView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
-import { reauthenticateWithCredential, EmailAuthProvider, updatePassword, signOut } from 'firebase/auth';
+import { reauthenticateWithCredential, EmailAuthProvider, updatePassword } from 'firebase/auth';
 import { doc, updateDoc } from 'firebase/firestore';
 import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/contexts/AuthContext';
@@ -129,7 +130,7 @@ export default function ForcePasswordChangeScreen() {
             {saving ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>Valider le nouveau mot de passe</Text>}
           </TouchableOpacity>
 
-          <TouchableOpacity onPress={() => signOut(auth)} style={styles.logout}>
+          <TouchableOpacity onPress={() => signOutAndReleasePush()} style={styles.logout}>
             <Text style={styles.logoutText}>Se déconnecter</Text>
           </TouchableOpacity>
         </View>

@@ -2395,6 +2395,48 @@ async function badgeByTokenForAccounts(
   return byToken;
 }
 
+// ── Téléphone ↔ compte : un appareil ne reçoit que le compte connecté ────────
+// Avant, chaque connexion ajoutait le token du téléphone au compte, et aucune
+// déconnexion ne l'en retirait : un même téléphone cumulait les comptes (5
+// pour un admin le 16/12, connexions de test). Il recevait les notifications
+// de tous, y compris les réponses privées d'autres adhérents, et la pastille
+// prenait le plus grand nombre de non-lus de ces comptes. Le client ne peut
+// pas modifier les autres comptes (règles) : d'où ces deux callables.
+export const claimPushToken = onCall(
+  { region: 'europe-west3' },
+  async (request) => {
+    if (!request.auth) throw new HttpsError('unauthenticated', 'Authentification requise');
+    const token = (request.data as { token?: string })?.token;
+    if (!token || typeof token !== 'string' || token.length > 300) {
+      throw new HttpsError('invalid-argument', 'token requis');
+    }
+    const db = getDb();
+    const uid = request.auth.uid;
+    const others = await db.collection('accounts').where('fcmTokens', 'array-contains', token).get();
+    const batch = db.batch();
+    others.docs.forEach(d => {
+      if (d.id !== uid) batch.update(d.ref, { fcmTokens: admin.firestore.FieldValue.arrayRemove(token) });
+    });
+    batch.set(db.doc(`accounts/${uid}`), { fcmTokens: admin.firestore.FieldValue.arrayUnion(token) }, { merge: true });
+    await batch.commit();
+    return { removedFrom: others.docs.filter(d => d.id !== uid).length };
+  },
+);
+
+export const releasePushToken = onCall(
+  { region: 'europe-west3' },
+  async (request) => {
+    if (!request.auth) throw new HttpsError('unauthenticated', 'Authentification requise');
+    const token = (request.data as { token?: string })?.token;
+    if (!token || typeof token !== 'string') throw new HttpsError('invalid-argument', 'token requis');
+    await getDb().doc(`accounts/${request.auth.uid}`).set(
+      { fcmTokens: admin.firestore.FieldValue.arrayRemove(token) },
+      { merge: true },
+    );
+    return { ok: true };
+  },
+);
+
 export const getMyBadgeCount = onCall(
   // 256 MiB dépassés le 26/11 : appelée par chaque téléphone à chaque retour
   // dans l'app, elle charge danseurs, messages et cotisations.
