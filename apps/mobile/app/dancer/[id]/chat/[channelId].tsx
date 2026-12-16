@@ -99,6 +99,23 @@ export default function ChatChannelScreen() {
   const openImage = (url: string) => { setImageState('loading'); setActiveImage(url); };
   const [seasonFloorMs, setSeasonFloorMs] = useState<number | null>(null);
   const bottomRef = useRef<FlatList>(null);
+  // Position à l'ouverture du fil : premier message non lu, sinon le bas.
+  // La date de dernière lecture est figée AVANT que l'écran ne marque le
+  // canal lu (effet « Marquer lu » ci-dessous), sinon on ne saurait plus où
+  // commençaient les non-lus.
+  const openLastReadRef = useRef<number | null>(null);
+  if (openLastReadRef.current === null && selectedDancer) {
+    openLastReadRef.current = (selectedDancer.chatLastRead as Record<string, number> | undefined)?.[channelId] ?? 0;
+  }
+  const [firstUnreadId, setFirstUnreadId] = useState<string | null>(null);
+  const initialPositionDoneRef = useRef(false);
+  // Tant que vrai, chaque agrandissement du contenu (images qui se chargent,
+  // messages mesurés) recolle la liste en bas. Avant, un unique scrollToEnd
+  // 80 ms après le chargement s'arrêtait sur une hauteur encore estimée :
+  // toujours « au milieu, au même endroit ». Coupé dès que l'utilisateur fait
+  // défiler la liste lui-même.
+  const stickToEndRef = useRef(false);
+  const scrollRetriesRef = useRef(0);
   // Miroir synchrone de `text` : sur Android, taper le dernier mot puis
   // taper tres vite sur Envoyer peut faire lire a sendText() une valeur de
   // state pas encore a jour (le dernier mot manque a l'envoi). Une ref est
@@ -201,8 +218,27 @@ export default function ChatChannelScreen() {
         )
       : query(collection(db, 'chatMessages'), where('channelId', '==', channelId), orderBy('sentAt', 'asc'));
     const unsub = onSnapshot(q, snap => {
-      setMessages(snap.docs.map(d => ({ id: d.id, ...d.data() } as ChatMessage)));
-      setTimeout(() => bottomRef.current?.scrollToEnd({ animated: true }), 80);
+      const list = snap.docs.map(d => ({ id: d.id, ...d.data() } as ChatMessage));
+      setMessages(list);
+      if (!initialPositionDoneRef.current) {
+        initialPositionDoneRef.current = true;
+        const lastRead = openLastReadRef.current ?? 0;
+        const sentMs = (m: ChatMessage) => (m.sentAt as any)?.toMillis?.() ?? ((m.sentAt as any)?.seconds ?? 0) * 1000;
+        const idx = lastRead > 0
+          ? list.findIndex(m => sentMs(m) > lastRead && m.authorId !== selectedDancer?.id)
+          : -1;
+        if (idx >= 0) {
+          setFirstUnreadId(list[idx]!.id);
+          scrollRetriesRef.current = 0;
+          setTimeout(() => bottomRef.current?.scrollToIndex({ index: idx, viewPosition: 0, animated: false }), 120);
+        } else {
+          stickToEndRef.current = true;
+          setTimeout(() => bottomRef.current?.scrollToEnd({ animated: false }), 80);
+        }
+      } else {
+        // Nouveau message pendant la lecture : on descend, comme avant.
+        setTimeout(() => bottomRef.current?.scrollToEnd({ animated: true }), 80);
+      }
     });
     return unsub;
   }, [channelId, seasonFloorMs]);
@@ -309,6 +345,14 @@ export default function ChatChannelScreen() {
     const initials = m.authorName.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2);
     const isFile = !!m.mediaUrl && m.mediaType !== 'image' && m.mediaType !== 'video' && m.mediaType !== 'audio';
     return (
+      <>
+      {m.id === firstUnreadId && (
+        <View style={styles.unreadSep}>
+          <View style={styles.unreadSepLine} />
+          <Text style={styles.unreadSepText}>Nouveaux messages</Text>
+          <View style={styles.unreadSepLine} />
+        </View>
+      )}
       <View style={[styles.msgRow, mine && { flexDirection: 'row-reverse' }]}>
         <View style={[styles.avatar, { backgroundColor: mine ? '#2F86C0' : '#9CA3AF' }]}>
           {m.authorPhotoUrl ? <Image source={{ uri: m.authorPhotoUrl }} style={styles.avatarImg} /> : <Text style={styles.avatarText}>{initials}</Text>}
@@ -359,6 +403,7 @@ export default function ChatChannelScreen() {
           </View>
         </View>
       </View>
+      </>
     );
   };
 
@@ -414,6 +459,17 @@ export default function ChatChannelScreen() {
         contentContainerStyle={{ padding: 14, paddingBottom: 20 }}
         data={messages}
         keyExtractor={m => m.id}
+        onContentSizeChange={() => {
+          if (stickToEndRef.current) bottomRef.current?.scrollToEnd({ animated: false });
+        }}
+        onScrollBeginDrag={() => { stickToEndRef.current = false; }}
+        onScrollToIndexFailed={info => {
+          // Message cible pas encore mesuré : on s'en approche, puis on réessaie.
+          bottomRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
+          if (scrollRetriesRef.current++ < 4) {
+            setTimeout(() => bottomRef.current?.scrollToIndex({ index: info.index, viewPosition: 0, animated: false }), 150);
+          }
+        }}
         ListEmptyComponent={<Text style={styles.empty}>Aucun message pour l'instant.</Text>}
         renderItem={renderMessage}
       />
@@ -504,6 +560,9 @@ export default function ChatChannelScreen() {
 }
 
 const styles = StyleSheet.create({
+  unreadSep: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 10 },
+  unreadSepLine: { flex: 1, height: 1, backgroundColor: '#E8734A' },
+  unreadSepText: { fontSize: 12, fontWeight: '600', color: '#E8734A' },
   root: { flex: 1, backgroundColor: Colors.background },
   header: { backgroundColor: '#2F86C0', paddingHorizontal: 16, paddingBottom: 14 },
   headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
